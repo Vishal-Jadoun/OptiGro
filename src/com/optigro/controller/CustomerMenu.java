@@ -18,6 +18,39 @@ import java.util.*;
 
 
 public class CustomerMenu {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    
     private final Customer customer;
     private final CartService cartService;
     private final OrderService orderService;
@@ -93,7 +126,7 @@ public class CustomerMenu {
                 p.isSellable() ? (p.getStock() > 0 ? p.getStock() + " in stock" : "OUT OF STOCK") : "EXPIRED"
             });
         }
-     
+        AsciiTableFormatter.printTable(headers, rows);
     }
 
     private void addToCartFlow() {
@@ -136,7 +169,8 @@ public class CustomerMenu {
     }
 
     private void modifyCartFlow() {
-        if (cartService.isEmpty(customer.getCustomerId())) {
+        var cart = cartService.getCart(customer.getCustomerId());
+        if (cart.isEmpty()) {
             System.out.println("Cart is empty.");
             return;
         }
@@ -145,11 +179,23 @@ public class CustomerMenu {
         int ch = ConsoleScannerUtil.readIntInRange("Choose [1-3]: ", 1, 3);
         if (ch == 1) {
             int pid = ConsoleScannerUtil.readInt("Enter Product ID: ");
-            int qty = ConsoleScannerUtil.readInt("Enter new quantity (0 to remove): ");
-            cartService.updateQuantity(customer.getCustomerId(), pid, qty);
-            System.out.println("[OK] Cart updated.");
+            if (!cart.containsKey(pid)) {
+                System.out.println("[!] Product ID #" + pid + " is not in your cart.");
+                return;
+            }
+            int qty = ConsoleScannerUtil.readIntInRange("Enter new quantity (0 to remove): ", 0, 999);
+            try {
+                cartService.updateQuantity(customer.getCustomerId(), pid, qty);
+                System.out.println("[OK] Cart updated.");
+            } catch (IllegalArgumentException e) {
+                System.out.println("[!] " + e.getMessage());
+            }
         } else if (ch == 2) {
             int pid = ConsoleScannerUtil.readInt("Enter Product ID to remove: ");
+            if (!cart.containsKey(pid)) {
+                System.out.println("[!] Product ID #" + pid + " is not in your cart.");
+                return;
+            }
             cartService.removeItem(customer.getCustomerId(), pid);
             System.out.println("[OK] Item removed.");
         } else {
