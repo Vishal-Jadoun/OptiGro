@@ -12,11 +12,13 @@ public class CartService {
     private final ConcurrentHashMap<Integer, Map<Integer, Integer>> carts = new ConcurrentHashMap<>();
 
     public CartService(InventoryService inventoryService) {
-        this.inventoryService = inventoryService;
+        this.inventoryService = java.util.Objects.requireNonNull(inventoryService, "InventoryService required");
     }
 
     public synchronized void addItem(int customerId, int productId, int qty) {
-        if (qty <= 0) return;
+        if (qty <= 0) {
+            throw new IllegalArgumentException("Quantity must be greater than zero");
+        }
         Map<Integer, Integer> cart = carts.computeIfAbsent(customerId, k -> new HashMap<>());
         int currentQty = cart.getOrDefault(productId, 0);
         int newQty = currentQty + qty;
