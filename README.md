@@ -1,103 +1,123 @@
 # 🛒 OptiGro — 10-Minute Grocery Delivery Logistics Engine
 
-A modular, production-ready, pure Java 11+ terminal console application modeling quick-commerce dark store operations (inspired by Zepto / Blinkit).
+A modular, pure Java 11+ terminal console application modeling quick-commerce dark store operations (inspired by Blinkit / Zepto), backed by **Hybrid Persistence (MySQL 8.0 via JDBC + automatic CSV fallback)**.
 
 ---
 
 ## 📌 Project Overview
-* **Architecture:** 4-Layer Architecture (`Controller` → `Service` → `Repository` → `Model`)
-* **Environment:** Pure Java Standard Library (Java 11+), no external frameworks or build tools required
+* **Architecture:** 4-Layer Architecture (`Controller` → `Service` → `Repository` → `Model`) with Manual Constructor Injection (`App.java`)
+* **Persistence:** **MySQL 8.0 JDBC** (`PreparedStatement`, `ResultSet`, `DatabaseConnection`) with automatic **`data/*.csv` fallback** (`BufferedReader`/`BufferedWriter`)
+* **Environment:** Java 11+ Standard Library + `mysql-connector-j-8.4.0.jar` (`lib/`)
 * **Repository:** [https://github.com/Vishal-Jadoun/OptiGro.git](https://github.com/Vishal-Jadoun/OptiGro.git)
-* **Team Structure:** 4 Team Members, 13 Java files + CSV persistence files each with equal full-stack layer ownership
+* **Team Structure:** 4 Team Members, 13 Java classes each + JDBC/CSV persistence
 
 ---
 
-## 🎯 Course Rubric Compliance (25CSE0202 — 25 Marks)
+## 🔄 End-to-End Data Flow
 
-| Evaluation Component | Marks | Implementation in OptiGro |
+```text
+[CustomerMenu (M2)] ──places order──▶ [OrderService (M2)]
+                                           │
+         ┌─── reserveStock() ──────────────┘
+         ▼
+[InventoryService (M1)] ──updates stock──▶ MySQL (products) / CSV
+         │
+         ├── onOrderPlaced callback ──────▶ [PickTaskService (M3)]
+         │                                     ├─ PriorityBlockingQueue<PickTask>
+         │                                     ├─ PickRoutePlanner (2D Bin Grid)
+         │                                     └─ PickerWorker Threads (Runnable)
+         │
+         └── onOrderPacked callback ──────▶ [DeliveryService (M4)]
+                                               ├─ ArrayDeque<Integer> FIFO Queue
+                                               └─ Duration SLA Check ──▶ MySQL (deliveries) / CSV
+```
+
+---
+
+## 🎯 Course Evaluation Alignment (CE-4 — 25 Marks)
+
+| Rubric Component | Marks | Implementation in OptiGro |
 |---|---|---|
-| **1. Problem Statement** | 3 | Real-world 10-minute grocery delivery logistics engine with inventory, routing, picking, and dispatch. |
-| **2. Objectives & Scope** | 2 | Clear scope: 20+ products, 6 categories, multithreaded picker threads, 10-minute SLA validation, and order state machine. |
-| **3. Project Design & Prototype** | 9 | Sensible 4-tier package structure (`com.optigro.*`), 52 classes, robust CLI menus, and demo simulation. |
-| **4. Integration of Course Concepts** | 6 | **100% Complete:** OOP (Inheritance, Polymorphism, `equals/hashCode`), Collections (`List`, `Map`, `Set`, `TreeMap`, `ArrayDeque`, `PriorityBlockingQueue`), Concurrency (`Runnable`, `ExecutorService`, `synchronized`), **File Persistence (`data/*.csv` via `BufferedReader`/`BufferedWriter`)**, and Streams API. |
-| **5. Code Quality & Evidence** | 5 | Clean code conventions, Git history across 4 member branches, zero compiler warnings, and full documentation. |
+| **A.1 Functional Completeness & Integration** | 7 | Full order-to-delivery pipeline wired in `App.java`; MySQL 8.0 JDBC + CSV fallback across all 4 modules; `PriorityBlockingQueue`, `TreeMap`, `ArrayDeque`, `HashSet`, Streams. |
+| **A.2 Reliability, Testing & Code Quality** | 4 | Defensive input checks (`ConsoleScannerUtil`), checked exceptions (`OutOfStockException`, `InvalidCouponException`, `InvalidAuthException`), `synchronized` stock locking, `try-with-resources`, 20-test automated suite. |
+| **A.3 GitHub, Docs & Technical Readiness** | 4 | Meaningful per-member commit history, modular packages (`com.optigro.*`), SQL setup (`sql/schema.sql`), test evidence, and documented limitations. |
+| **B.1–B.3 Demo & Viva** | 10 | Role-based portals (`admin`, `cust1`, `picker1`, `partner1`), live multi-threaded simulation, and report export (`reports/full_report.txt`). |
 
 ---
 
 ## 👥 Equal Team Ownership & Modules
 
-```text
-┌─────────┬──────────────────────────┬────────────────────────────┬─────────────────────────────┐
-│ Member  │ equals() & hashCode()    │ Set / HashSet              │ File Persistence (CSV)      │
-├─────────┼──────────────────────────┼────────────────────────────┼─────────────────────────────┤
-│ M1      │ Product & Bin            │ Active categories Set      │ products.csv (read & write) │
-│ M2      │ Customer, Order, Item    │ Used coupons Set           │ orders.csv (read & write)   │
-│ M3      │ Picker, Task, Sub        │ Picked items Set           │ pickers.csv (read & write)  │
-│ M4      │ User, Partner, Delivery  │ Locked accounts Set        │ users.csv (read & write)    │
-└─────────┴──────────────────────────┴────────────────────────────┴─────────────────────────────┘
-```
-
-| Member | Domain & Slice | Core Focus & Java Mastery | Branch Name | Guide |
+| Member | Domain & Slice | Key Java & JDBC Ownership | Branch / PR Evidence | Guide |
 |---|---|---|---|---|
-| **M1 (Vishal - Lead)** | **Inventory & Store Layout** | Abstraction, Generics, `ConcurrentHashMap`, `synchronized`, 2D Bin Grid, `TreeMap` Expiry, `getActiveCategories()` (`Set`), `products.csv` persistence | `m1/inventory` | [M1 Guide](docs/M1_Vishal_Inventory_StoreLayout.md) |
-| **M2 (Harnoor)** | **Customer & Orders** | State Machine Enum, Streams API, `usedCoupons` (`Set`), `Consumer<Order>` callback, `orders.csv` persistence, ASCII bills | `m2/customer-orders` | [M2 Guide (Harnoor)](docs/M2_Harnoor_Customer_Orders.md) |
-| **M3 (Kritika)** | **Picking Engine** | Concurrency (`Runnable`, `ExecutorService`), `PriorityBlockingQueue`, `Comparable` vs `Comparator`, `pickedProductIds` (`Set`), `DataInitializer` master CSV bootstrapper | `m3/picking-engine` | [M3 Guide (Kritika)](docs/M3_Kritika_Picking_Engine.md) |
-| **M4 (Aditya)** | **Delivery & Platform** | Security/Auth, `ArrayDeque` Queue, SLA duration checking (`java.time.Duration`), `lockedUsernames` (`Set`), `deliveries.csv` persistence, Dependency Injection in `App.java` | `m4/delivery-platform` | [M4 Guide (Aditya)](docs/M4_Aditya_Delivery_Platform.md) |
+| **M1: Vishal (Lead)** | **Inventory & Store Layout** | `Product` abstraction, `Bin` 2D grid, `TreeMap` expiry, `synchronized` stock, `Set` categories, `products` JDBC + CSV | `Vishal/*`, `Inventory*`, `feat/mysql-jdbc` | [M1 Guide](docs/M1_Vishal_Inventory_StoreLayout.md) |
+| **M2: Harnoor** | **Customer & Orders** | `OrderStatus` state machine, Streams GST, `usedCoupons` `Set`, stock rollback, `customers`/`orders` JDBC + CSV | `m2/customer-orders` | [M2 Guide](docs/M2_Harnoor_Customer_Orders.md) |
+| **M3: Kritika** | **Picking Engine** | `Runnable` workers, `PriorityBlockingQueue`, serpentine route `Comparator`, substitution, `pickers`/`pick_tasks` JDBC + `DataInitializer` | `Kritika/TaskStatus` | [M3 Guide](docs/M3_Kritika_Picking_Engine.md) |
+| **M4: Aditya** | **Delivery & Platform** | `AuthService` lockout `Set`, `ArrayDeque` FIFO dispatch, `Duration` 10-min SLA, `users`/`partners`/`deliveries` JDBC + `App.java` | `m4/delivery-platform` | [M4 Guide](docs/M4_Delivery_Platform.md) |
 
 ---
 
-## 📚 Complete Documentation Suite
+## 🗄️ MySQL 8.0 Setup & Execution Guidance
 
-All detailed specifications, workflows, architecture diagrams, and viva guides are in the [`docs/`](docs/) folder:
+### 1. Database Initialization (Optional — falls back to `data/*.csv` if offline)
+Make sure MySQL Server 8.0 is running, then load the schema and seed data from the project root:
 
-1. **[📋 Master Integration Plan (`docs/MASTER_PLAN.md`)](docs/MASTER_PLAN.md)**
-   * Complete 52-file architecture, dependency graph, frozen integration contracts, sprint schedules, and end-to-end 5-minute evaluator demo script.
-2. **[🧾 Git & GitHub Cheatsheet (`docs/GIT_CHEATSHEET.md`)](docs/GIT_CHEATSHEET.md)**
-   * Beginner-friendly handbook covering cloning, daily branch workflows, push/pull routines, and step-by-step merge conflict resolution.
-3. **[👤 M1 (Vishal) Work Guide (`docs/M1_Vishal_Inventory_StoreLayout.md`)](docs/M1_Vishal_Inventory_StoreLayout.md)**
-   * Foundation models, Generic `BaseRepository`, thread-safe `InventoryService`, 2D `BinLayoutService`, admin inventory menu, team lead setup & merge responsibilities.
-4. **[👤 M2 Work Guide (`docs/M2_Harnoor_Customer_Orders.md`)](docs/M2_Harnoor_Customer_Orders.md)**
-   * Shopping cart, GST calculation with Streams, discount coupons, `OrderStatus` state machine, order placement with stock rollback, ASCII tables & invoice rendering.
-5. **[👤 M3 Work Guide (`docs/M3_Kritika_Picking_Engine.md`)](docs/M3_Kritika_Picking_Engine.md)**
-   * Multithreaded picking workers, priority queue ordering, snake-routing optimization through warehouse aisles, intelligent out-of-stock substitutions, and master `DataInitializer.java`.
-6. **[👤 M4 Work Guide (`docs/M4_Aditya_Delivery_Platform.md`)](docs/M4_Aditya_Delivery_Platform.md)**
-   * Role-based login and brute-force lockout, FIFO delivery partner dispatch, strict 10-minute SLA validation, report generation with file export, and master manual wiring in `App.java`.
+```powershell
+# Windows (adjust mysql.exe path if needed; default root password in DatabaseConnection is "dbms")
+cmd /c '"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -pdbms < sql\schema.sql'
+```
+*(Teammates with a different MySQL password can set an environment variable before running: `$env:OPTIGRO_DB_PASS="your_password"`)*
 
----
+### 2. Compile & Run (Windows PowerShell)
+```powershell
+# Compile all 53 source files with MySQL JDBC driver on classpath
+javac -cp "lib/*" -d out (Get-ChildItem -Recurse src -Filter "*.java").FullName
 
-## ⚡ How to Build and Run
-
-### Windows (PowerShell or Command Prompt)
-```cmd
-# Navigate to the project root
-cd X:\SEM3\Clone\OptiGro
-
-# Collect all Java source files
-dir /s /b src\*.java > sources.txt
-
-# Compile cleanly into out/ directory
-javac -d out @sources.txt
-
-# Launch the application
-java -cp out com.optigro.App
+# Run OptiGro Console Application
+java -cp "out;lib/*" com.optigro.App
 ```
 
-### macOS / Linux
+### 3. Compile & Run (macOS / Linux / Git Bash)
 ```bash
-find src -name "*.java" > sources.txt
-javac -d out @sources.txt
-java -cp out com.optigro.App
+javac -cp "lib/*" -d out src/com/optigro/*.java src/com/optigro/*/*.java
+java -cp "out:lib/*" com.optigro.App
+# (Use "out;lib/*" instead of "out:lib/*" in Windows Git Bash)
 ```
+
+---
+
+## ✅ Automated Test Suite & Test Evidence
+
+Run the pure-Java test suite (`test/com/optigro/OptiGroTestSuite.java`) covering all 4 modules, concurrency, and MySQL JDBC:
+
+```powershell
+$src = (Get-ChildItem -Recurse src -Filter "*.java").FullName
+$tst = (Get-ChildItem -Recurse test -Filter "*.java").FullName
+javac -cp "lib/*" -d out ($src + $tst)
+java -cp "out;lib/*" com.optigro.OptiGroTestSuite
+```
+
+**Verified Test Run Output (`20 PASSED | 0 FAILED`):**
+* **M1 (`7/7 PASS`):** `Product` & `Bin` `equals/hashCode`, 2D grid lookup, unique active categories `Set`, `TreeMap` expiry detection, expired-item block, and **10-thread concurrent stock reservation** (exactly 3/10 succeed, 7 throw `OutOfStockException`, final stock = `0`).
+* **M2 (`4/4 PASS`):** Streams API GST calculation (`12%` beverages + `0%` vegetables), `WELCOME50` minimum subtotal guard (`< Rs.300`), coupon reuse block via `Set`, and atomic stock + wallet rollback on mid-checkout failure.
+* **M3 (`3/3 PASS`):** `PriorityBlockingQueue` Express (`1`) before Standard (`5`), `PickRoutePlanner` aisle sorting, and `SubstitutionService` $\pm 25\%$ category substitute match.
+* **M4 (`4/4 PASS`):** `AuthService` 3-attempt account lockout (`Set<String>`), `ArrayDeque` FIFO dispatch, `OrderStatus` transition validation, and `Duration` 10-minute SLA check.
+* **JDBC (`2/2 PASS`):** Live MySQL 8.0 `optigro` connection + loading all 5 core tables (`20` products, `6` customers, `15` users, `4` pickers, `4` partners).
+
+---
+
+## ⚠️ Known Limitations & Scope Boundaries
+1. **Single-JVM Console Simulation:** Concurrent picker threads (`ExecutorService`) and menus run inside a single terminal JVM rather than over HTTP/REST or distributed microservices.
+2. **Audit-Only Transaction Logs:** Seed entities (`users`, `products`, `customers`, `pickers`, `partners`) reload on every boot from MySQL/CSV; transactional tables (`orders`, `pick_tasks`, `deliveries`) persist new records to disk/MySQL as audit history rather than restoring in-flight order queues across restarts.
+3. **Demo Authentication:** Seed passwords in `data/users.csv` / `sql/schema.sql` are plain text for classroom demonstration and are not hashed with bcrypt/PBKDF2.
+4. **Simulated Payments:** Wallet balances and UPI/COD modes execute in-memory + DB wallet balance updates without calling an external payment gateway.
 
 ---
 
 ## 🔑 Demo Login Credentials
 
-The system seeds all mock entities from `data/*.csv` at boot time:
-
-| Role | Username | Password | Notes |
+| Role | Username | Password | Scope |
 |---|---|---|---|
-| **Admin** | `admin` | `admin123` | Full access to stock, store grid, expiry alerts, reports, and Live Simulation |
-| **Customer** | `cust1` | `pass1` | Pre-funded wallet balance, order history, coupon application |
-| **Picker** | `picker1` | `pass1` | Warehouse pick task processing and snake route visualization |
-| **Delivery Partner** | `partner1` | `pass1` | Order dispatch acceptance, status toggling, SLA and rating verification |
+| **Admin** | `admin` | `admin123` | Inventory CRUD, 2D Store Grid, Expiry Alerts, Live Multi-Threaded Simulation, Reports Export |
+| **Customer** | `cust1` .. `cust6` | `pass1` .. `pass6` | Browse Catalog, Cart, Coupons (`WELCOME50`, `SAVE10`, `FREEDEL`), GST Invoice, Tracking |
+| **Picker** | `picker1` .. `picker4` | `pass1` .. `pass4` | Queue picking, warehouse map, shift toggle |
+| **Delivery Partner** | `partner1` .. `partner4` | `pass1` .. `pass4` | FIFO dispatch acceptance, 10-minute SLA completion, ratings |

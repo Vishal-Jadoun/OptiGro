@@ -1,5 +1,6 @@
 package com.optigro.repository;
 
+import com.optigro.config.DatabaseConnection;
 import com.optigro.constants.ProductCategory;
 import com.optigro.models.NonPerishableProduct;
 import com.optigro.models.PerishableProduct;
@@ -10,6 +11,11 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -107,5 +113,80 @@ public class ProductRepository implements BaseRepository<Product>{
         }
     }
 
+    // ==========================================
+    // JDBC Persistence (MySQL 8.0)
+    // ==========================================
+    public void loadFromDb() throws SQLException {
+        String sql = "SELECT id, name, category, price, stock, reorder_level, type, extra FROM products";
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                int id = rs.getInt("id");
+                String name = rs.getString("name");
+                ProductCategory category = ProductCategory.valueOf(rs.getString("category"));
+                double price = rs.getDouble("price");
+                int stock = rs.getInt("stock");
+                int reorder = rs.getInt("reorder_level");
+                String type = rs.getString("type");
+                String extra = rs.getString("extra");
 
+                Product product = "PERISHABLE".equalsIgnoreCase(type)
+                        ? new PerishableProduct(id, name, category, price, stock, reorder, LocalDate.parse(extra))
+                        : new NonPerishableProduct(id, name, category, price, stock, reorder, Integer.parseInt(extra));
+                save(product);
+                if (id >= counter.get()) {
+                    counter.set(id);
+                }
+            }
+        }
+    }
+
+    public void upsertProductToDb(Product p) {
+        String sql = "INSERT INTO products (id, name, category, price, stock, reorder_level, type, extra) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                + "ON DUPLICATE KEY UPDATE name=VALUES(name), category=VALUES(category), "
+                + "price=VALUES(price), stock=VALUES(stock), reorder_level=VALUES(reorder_level), "
+                + "type=VALUES(type), extra=VALUES(extra)";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, p.getId());
+            ps.setString(2, p.getName());
+            ps.setString(3, p.getCategory().name());
+            ps.setDouble(4, p.getPrice());
+            ps.setInt(5, p.getStock());
+            ps.setInt(6, p.getReorderLevel());
+            if (p instanceof PerishableProduct) {
+                ps.setString(7, "PERISHABLE");
+                ps.setString(8, ((PerishableProduct) p).getExpiryDate().toString());
+            } else {
+                ps.setString(7, "NON_PERISHABLE");
+                ps.setString(8, String.valueOf(((NonPerishableProduct) p).getShelfLifeMonths()));
+            }
+            ps.executeUpdate();
+        } catch (SQLException ignored) {
+            // Fallback mode: keep in-memory + CSV operation non-blocking
+        }
+    }
+
+    public void updateStockInDb(int id, int newStock) {
+        String sql = "UPDATE products SET stock = ? WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, newStock);
+            ps.setInt(2, id);
+            ps.executeUpdate();
+        } catch (SQLException ignored) {
+        }
+    }
+
+    public void deleteFromDb(int id) {
+        String sql = "DELETE FROM products WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.executeUpdate();
+        } catch (SQLException ignored) {
+        }
+    }
 }

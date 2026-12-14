@@ -1,9 +1,11 @@
 package com.optigro.repository;
 
+import com.optigro.config.DatabaseConnection;
 import com.optigro.constants.UserRole;
 import com.optigro.models.User;
 
 import java.io.*;
+import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -65,6 +67,25 @@ public class UserRepository implements BaseRepository<User> {
                 UserRole role = UserRole.valueOf(parts[3].trim());
 
                 save(new User(id, username, password, role));
+                if (id >= counter.get()) {
+                    counter.set(id);
+                }
+            }
+        }
+    }
+
+    // ==========================================
+    // JDBC Persistence (MySQL 8.0)
+    // ==========================================
+    public void loadFromDb() throws SQLException {
+        String sql = "SELECT user_id, username, password, role FROM users";
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                int id = rs.getInt("user_id");
+                save(new User(id, rs.getString("username"), rs.getString("password"),
+                        UserRole.valueOf(rs.getString("role"))));
                 if (id >= counter.get()) {
                     counter.set(id);
                 }

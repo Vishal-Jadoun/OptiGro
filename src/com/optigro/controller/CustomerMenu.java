@@ -93,7 +93,7 @@ public class CustomerMenu {
                 p.isSellable() ? (p.getStock() > 0 ? p.getStock() + " in stock" : "OUT OF STOCK") : "EXPIRED"
             });
         }
-     
+        AsciiTableFormatter.printTable(headers, rows);
     }
 
     private void addToCartFlow() {

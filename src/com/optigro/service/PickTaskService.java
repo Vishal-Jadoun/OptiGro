@@ -44,6 +44,7 @@ public class PickTaskService {
         int priority = (order.getTotal() >= 500) ? 1 : 5; 
         PickTask task = new PickTask(taskId, order.getOrderId(), priority);
         taskRepo.save(task);
+        taskRepo.insertOrUpdateTaskInDb(task);
 
         taskQueue.offer(task);
         orderService.updateStatus(order.getOrderId(), OrderStatus.PICKING);
@@ -122,6 +123,8 @@ public class PickTaskService {
         task.setStatus(TaskStatus.COMPLETED);
         picker.setAvailable(true);
         picker.incrementTasksCompleted();
+        taskRepo.insertOrUpdateTaskInDb(task);
+        pickerRepo.updatePickerInDb(picker);
         orderService.updateStatus(order.getOrderId(), OrderStatus.PACKED);
 
         System.out.printf("[PickEngine] ✓ Order #%d is PACKED by %s! Total items picked: %d%n",

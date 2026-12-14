@@ -73,6 +73,7 @@ public class InventoryMenu {
                 product = new NonPerishableProduct(newId, name, category, price, stock, reorder, shelfLife);
             }
             productRepo.save(product);
+            productRepo.upsertProductToDb(product);
             System.out.println("✓ Product created successfully! Assigned ID: " + newId);
             var bin = binLayoutService.locate(-1); // find first empty bin
             binLayoutService.assignProduct(bin.getAisle(), bin.getShelf(), newId, 50);
@@ -92,6 +93,7 @@ public class InventoryMenu {
         int add = ConsoleScannerUtil.readInt("Enter additional stock to add: ");
         try {
             prod.get().setStock(prod.get().getStock() + add);
+            productRepo.updateStockInDb(id, prod.get().getStock());
             System.out.println("✓ Updated stock count: " + prod.get().getStock());
         } catch (IllegalArgumentException e) {
             System.out.println("[!] " + e.getMessage());
@@ -100,6 +102,7 @@ public class InventoryMenu {
     private void removeProductFlow() {
         int id = ConsoleScannerUtil.readInt("Enter Product ID to delete: ");
         if (productRepo.deleteById(id)) {
+            productRepo.deleteFromDb(id);
             System.out.println("✓ Product #" + id + " removed from catalog.");
         } else {
             System.out.println("[!] Product not found.");

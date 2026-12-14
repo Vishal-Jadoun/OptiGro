@@ -1,5 +1,6 @@
 package com.optigro.service;
 
+import com.optigro.config.DatabaseConnection;
 import com.optigro.constants.PartnerStatus;
 import com.optigro.constants.OrderStatus;
 import com.optigro.models.Delivery;
@@ -8,6 +9,7 @@ import com.optigro.models.Order;
 import com.optigro.repository.DeliveryPartnerRepository;
 
 import java.io.*;
+import java.sql.*;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -78,6 +80,8 @@ public class DeliveryService {
         int deliveryId = deliveryCounter.incrementAndGet();
         Delivery delivery = new Delivery(deliveryId, order.getOrderId(), partnerId);
         deliveries.put(deliveryId, delivery);
+        insertOrUpdateDeliveryInDb(delivery);
+        partnerRepo.updatePartnerInDb(partner);
 
         if (orderStatusUpdater != null) {
             orderStatusUpdater.accept(order.getOrderId(), OrderStatus.OUT_FOR_DELIVERY);
@@ -117,6 +121,8 @@ public class DeliveryService {
         DeliveryPartner partner = partnerRepo.findById(delivery.getPartnerId()).orElseThrow();
         partner.setStatus(PartnerStatus.ONLINE);
         availablePartners.offer(partner.getPartnerId());
+        insertOrUpdateDeliveryInDb(delivery);
+        partnerRepo.updatePartnerInDb(partner);
 
         System.out.println("\n╔══════════════════════════════════════════════════════════╗");
         System.out.printf("║ DELIVERED: Order #%-6d fulfilled by %-18s ║%n",
@@ -164,6 +170,27 @@ public class DeliveryService {
             if (p.isLowRated()) {
                 flaggedLowRatedPartners.add(p.getPartnerId());
             }
+            insertOrUpdateDeliveryInDb(d);
+            partnerRepo.updatePartnerInDb(p);
+        }
+    }
+
+    private void insertOrUpdateDeliveryInDb(Delivery d) {
+        String sql = "INSERT INTO deliveries (delivery_id, order_id, partner_id, dispatched_at, delivered_at, met_sla, rating) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                + "ON DUPLICATE KEY UPDATE delivered_at = VALUES(delivered_at), "
+                + "met_sla = VALUES(met_sla), rating = VALUES(rating)";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, d.getDeliveryId());
+            ps.setInt(2, d.getOrderId());
+            ps.setInt(3, d.getPartnerId());
+            ps.setTimestamp(4, Timestamp.valueOf(d.getDispatchedAt()));
+            ps.setTimestamp(5, d.getDeliveredAt() != null ? Timestamp.valueOf(d.getDeliveredAt()) : null);
+            ps.setBoolean(6, d.isMetSla());
+            ps.setInt(7, d.getRating());
+            ps.executeUpdate();
+        } catch (SQLException ignored) {
         }
     }
 

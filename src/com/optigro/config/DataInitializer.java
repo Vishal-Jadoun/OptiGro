@@ -6,7 +6,12 @@ import com.optigro.service.OrderService;
 
 import java.io.File;
 import java.io.IOException;
+import java.sql.SQLException;
 
+/**
+ * Master system bootstrapper using Hybrid Persistence:
+ * loads from MySQL 8.0 via JDBC when available, falling back automatically to data/*.csv.
+ */
 public class DataInitializer {
 
     public static void initialize(UserRepository userRepo,
@@ -24,28 +29,39 @@ public class DataInitializer {
         new File("data").mkdirs();
         new File("reports").mkdirs();
 
-        try {
-            
-            userRepo.loadFromCsv("data/users.csv");
-            partnerRepo.loadFromCsv("data/partners.csv");
+        boolean loadedFromDb = false;
+        if (DatabaseConnection.isAvailable()) {
+            try {
+                userRepo.loadFromDb();
+                partnerRepo.loadFromDb();
+                productRepo.loadFromDb();
+                customerRepo.loadFromDb();
+                pickerRepo.loadFromDb();
+                if (!userRepo.findAll().isEmpty() && !productRepo.findAll().isEmpty()) {
+                    loadedFromDb = true;
+                    System.out.println("✓ Persistence Boot Complete! Loaded live data from MySQL 8.0 (JDBC).");
+                }
+            } catch (SQLException e) {
+                System.out.println("[!] MySQL read warning (" + e.getMessage() + "). Falling back to CSV...");
+            }
+        }
 
-            
-            productRepo.loadFromCsv("data/products.csv");
-            layout.autoAssignBins();
+        if (!loadedFromDb) {
+            try {
+                userRepo.loadFromCsv("data/users.csv");
+                partnerRepo.loadFromCsv("data/partners.csv");
+                productRepo.loadFromCsv("data/products.csv");
+                customerRepo.loadFromCsv("data/customers.csv");
+                pickerRepo.loadFromCsv("data/pickers.csv");
+                System.out.println("✓ Persistence Boot Complete! Loaded from data/*.csv (Fallback mode).");
+            } catch (IOException e) {
+                System.out.println("[!] Warning during CSV load: " + e.getMessage() + ". Check file permissions.");
+            }
+        }
 
-            
-            customerRepo.loadFromCsv("data/customers.csv");
-
-            
-            pickerRepo.loadFromCsv("data/pickers.csv");
-
-            System.out.println("✓ Persistence Boot Complete! System loaded from data/*.csv files.");
-            System.out.printf("  Users: %-4d | Products: %-4d | Customers: %-4d | Pickers: %-4d | Partners: %-4d%n",
+        layout.autoAssignBins();
+        System.out.printf("  Users: %-4d | Products: %-4d | Customers: %-4d | Pickers: %-4d | Partners: %-4d%n",
                 userRepo.findAll().size(), productRepo.findAll().size(), customerRepo.findAll().size(),
                 pickerRepo.findAll().size(), partnerRepo.findAll().size());
-
-        } catch (IOException e) {
-            System.out.println("[!] Warning during CSV load: " + e.getMessage() + ". Check file permissions.");
-        }
     }
 }
