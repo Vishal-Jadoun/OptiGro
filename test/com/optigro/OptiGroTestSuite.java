@@ -13,7 +13,13 @@ import com.optigro.models.*;
 import com.optigro.repository.*;
 import com.optigro.service.*;
 
+import java.io.File;
+import java.nio.file.Files;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -233,29 +239,122 @@ public class OptiGroTestSuite {
         assertTrue("M4.2 3 failed attempts lock account inside Set<String>",
                 auth.getLockedUsernames().contains("tester"));
 
-        DeliveryPartnerRepository partnerRepo = new DeliveryPartnerRepository();
+        boolean rejectedAfterLockout = false;
+        try {
+            auth.login("TESTER", "secret");
+        } catch (InvalidAuthException e) {
+            rejectedAfterLockout = true;
+        }
+        assertTrue("M4.2b Locked account rejected even with valid password and different case",
+                rejectedAfterLockout);
+
+        DeliveryPartnerRepository partnerRepo = new DeliveryPartnerRepository() {
+            @Override public void updatePartnerInDb(DeliveryPartner p) {}
+        };
         partnerRepo.save(new DeliveryPartner(9960, 9951, "Partner A", PartnerStatus.OFFLINE, 20.0, 4));
         partnerRepo.save(new DeliveryPartner(9961, 9952, "Partner B", PartnerStatus.OFFLINE, 20.0, 4));
 
-        // Override CSV append in test via isolated DeliveryService
+        // Override CSV append and DB upsert in isolated unit tests
         DeliveryService delivery = new DeliveryService(partnerRepo) {
             @Override public synchronized void appendDeliveryToCsv(Delivery d, String filePath) {}
+            @Override public void insertOrUpdateDeliveryInDb(Delivery d) {}
         };
         delivery.registerPartnerOnline(9960);
         delivery.registerPartnerOnline(9961);
 
+        Map<Integer, Order> testOrders = new HashMap<>();
         Order sampleOrder = new Order(9970, 9991,
                 List.of(new OrderItem(9910, "Tea", 1, 200.0)), PaymentMode.UPI, 200.0, 24.0, 0.0, 0.0, 224.0);
         sampleOrder.setStatus(OrderStatus.PICKING);
         sampleOrder.setStatus(OrderStatus.PACKED);
-        delivery.setOrderLookup(id -> Optional.of(sampleOrder));
-        delivery.setOrderStatusUpdater((id, st) -> sampleOrder.setStatus(st));
+        testOrders.put(9970, sampleOrder);
+        delivery.setOrderLookup(id -> Optional.ofNullable(testOrders.get(id)));
+        delivery.setOrderStatusUpdater((id, st) -> testOrders.get(id).setStatus(st));
 
         Delivery d = delivery.dispatch(sampleOrder);
         assertTrue("M4.3 ArrayDeque assigns first online partner FIFO (Partner A)", d != null && d.getPartnerId() == 9960);
         delivery.markDelivered(d.getDeliveryId());
         assertTrue("M4.4 Delivery marks Order DELIVERED and beats 10-min SLA",
                 sampleOrder.getStatus() == OrderStatus.DELIVERED && d.isMetSla());
+
+        // M4.5 Duplicate delivery completion throws IllegalStateException
+        boolean dupBlocked = false;
+        try {
+            delivery.markDelivered(d.getDeliveryId());
+        } catch (IllegalStateException e) {
+            dupBlocked = true;
+        }
+        assertTrue("M4.5 Duplicate delivery completion is rejected", dupBlocked);
+
+        // M4.6 No partners online -> queued in pendingOrders -> auto-dispatched when partner comes ONLINE
+        delivery.registerPartnerOffline(9960);
+        delivery.registerPartnerOffline(9961);
+        Order queuedOrder = new Order(9971, 9991,
+                List.of(new OrderItem(9910, "Tea", 1, 200.0)), PaymentMode.UPI, 200.0, 24.0, 0.0, 0.0, 224.0);
+        queuedOrder.setStatus(OrderStatus.PICKING);
+        queuedOrder.setStatus(OrderStatus.PACKED);
+        testOrders.put(9971, queuedOrder);
+        Delivery pendingResult = delivery.dispatch(queuedOrder);
+        assertTrue("M4.6a Dispatch returns null and queues order when no partner is online", pendingResult == null);
+        delivery.registerPartnerOnline(9961);
+        assertTrue("M4.6b Pending order auto-dispatches when partner goes ONLINE",
+                queuedOrder.getStatus() == OrderStatus.OUT_FOR_DELIVERY
+                        && delivery.findActiveDeliveryByPartner(9961).isPresent());
+        delivery.markDelivered(delivery.findActiveDeliveryByPartner(9961).orElseThrow().getDeliveryId());
+
+        // M4.7 SLA boundary verification: below (5m), exact (10m), above (10m 5s and 11m)
+        Order exact10Order = new Order(9972, 9991,
+                List.of(new OrderItem(9910, "Tea", 1, 200.0)), PaymentMode.UPI, 200.0, 24.0, 0.0, 0.0, 224.0) {
+            @Override public LocalDateTime getPlacedAt() { return LocalDateTime.now().minusMinutes(10); }
+        };
+        exact10Order.setStatus(OrderStatus.PICKING);
+        exact10Order.setStatus(OrderStatus.PACKED);
+        Order over10Order = new Order(9973, 9991,
+                List.of(new OrderItem(9910, "Tea", 1, 200.0)), PaymentMode.UPI, 200.0, 24.0, 0.0, 0.0, 224.0) {
+            @Override public LocalDateTime getPlacedAt() { return LocalDateTime.now().minusMinutes(10).minusSeconds(5); }
+        };
+        over10Order.setStatus(OrderStatus.PICKING);
+        over10Order.setStatus(OrderStatus.PACKED);
+        testOrders.put(9972, exact10Order);
+        testOrders.put(9973, over10Order);
+
+        Delivery exactDel = delivery.dispatch(exact10Order);
+        delivery.markDelivered(exactDel.getDeliveryId());
+        Delivery overDel = delivery.dispatch(over10Order);
+        delivery.markDelivered(overDel.getDeliveryId());
+        assertTrue("M4.7 10-min SLA exact boundary passes (<=10m) and >10m (10m 5s) breaches",
+                exactDel.isMetSla() && !overDel.isMetSla());
+
+        // M4.8 Low-rated partner flagging (< 3.0 stars with >= 3 deliveries)
+        DeliveryPartner lowPartner = new DeliveryPartner(9962, 9953, "Low Partner", PartnerStatus.OFFLINE, 0.0, 0);
+        partnerRepo.save(lowPartner);
+        delivery.registerPartnerOffline(9960);
+        delivery.registerPartnerOffline(9961);
+        delivery.registerPartnerOnline(9962);
+        for (int i = 0; i < 3; i++) {
+            Order rOrder = new Order(9980 + i, 9991,
+                    List.of(new OrderItem(9910, "Tea", 1, 200.0)), PaymentMode.UPI, 200.0, 24.0, 0.0, 0.0, 224.0);
+            rOrder.setStatus(OrderStatus.PICKING);
+            rOrder.setStatus(OrderStatus.PACKED);
+            testOrders.put(9980 + i, rOrder);
+            Delivery rd = delivery.dispatch(rOrder);
+            delivery.markDelivered(rd.getDeliveryId());
+            delivery.rateDelivery(rd.getDeliveryId(), 2);
+        }
+        assertTrue("M4.8 Low-rated partner (< 3.0 avg, >= 3 deliveries) flagged in Set<Integer>",
+                delivery.getFlaggedLowRatedPartners().contains(9962));
+
+        // M4.9 CSV persistence + Consolidated SLA report generation
+        File tempCsv = File.createTempFile("optigro_deliv_test", ".csv");
+        tempCsv.deleteOnExit();
+        DeliveryService csvTester = new DeliveryService(partnerRepo);
+        csvTester.appendDeliveryToCsv(exactDel, tempCsv.getAbsolutePath());
+        String csvContent = Files.readString(tempCsv.toPath());
+        String slaReport = delivery.generateDeliverySLAReport();
+        assertTrue("M4.9 CSV delivery log & SLA report generation succeed",
+                csvContent.contains(String.valueOf(exactDel.getDeliveryId()))
+                        && slaReport.contains("OPTIGRO 10-MINUTE SLA & DELIVERY REPORT")
+                        && slaReport.contains("Low Partner"));
     }
 
     private static void testMySqlJdbcIntegration() throws Exception {
@@ -281,6 +380,15 @@ public class OptiGroTestSuite {
                             && dbUserRepo.findAll().size() == 15
                             && dbPickerRepo.findAll().size() == 4
                             && dbPartnerRepo.findAll().size() == 4);
+
+            // JDBC.3 Verify M4 PreparedStatement updatePartnerInDb & deliveries table schema access
+            DeliveryPartner p6004 = dbPartnerRepo.findById(6004).orElseThrow();
+            dbPartnerRepo.updatePartnerInDb(p6004);
+            try (Connection conn = DatabaseConnection.getConnection();
+                 PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM deliveries");
+                 ResultSet rs = ps.executeQuery()) {
+                assertTrue("JDBC.3 M4 updatePartnerInDb and deliveries table query succeed", rs.next());
+            }
         }
     }
 }

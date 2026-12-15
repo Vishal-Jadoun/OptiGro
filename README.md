@@ -39,7 +39,7 @@ A modular, pure Java 11+ terminal console application modeling quick-commerce da
 | Rubric Component | Marks | Implementation in OptiGro |
 |---|---|---|
 | **A.1 Functional Completeness & Integration** | 7 | Full order-to-delivery pipeline wired in `App.java`; MySQL 8.0 JDBC + CSV fallback across all 4 modules; `PriorityBlockingQueue`, `TreeMap`, `ArrayDeque`, `HashSet`, Streams. |
-| **A.2 Reliability, Testing & Code Quality** | 4 | Defensive input checks (`ConsoleScannerUtil`), checked exceptions (`OutOfStockException`, `InvalidCouponException`, `InvalidAuthException`), `synchronized` stock locking, `try-with-resources`, 20-test automated suite. |
+| **A.2 Reliability, Testing & Code Quality** | 4 | Defensive input checks (`ConsoleScannerUtil`), checked exceptions (`OutOfStockException`, `InvalidCouponException`, `InvalidAuthException`), `synchronized` stock locking, `try-with-resources`, 28-test automated suite. |
 | **A.3 GitHub, Docs & Technical Readiness** | 4 | Meaningful per-member commit history, modular packages (`com.optigro.*`), SQL setup (`sql/schema.sql`), test evidence, and documented limitations. |
 | **B.1–B.3 Demo & Viva** | 10 | Role-based portals (`admin`, `cust1`, `picker1`, `partner1`), live multi-threaded simulation, and report export (`reports/full_report.txt`). |
 
@@ -52,7 +52,7 @@ A modular, pure Java 11+ terminal console application modeling quick-commerce da
 | **M1: Vishal (Lead)** | **Inventory & Store Layout** | `Product` abstraction, `Bin` 2D grid, `TreeMap` expiry, `synchronized` stock, `Set` categories, `products` JDBC + CSV | `Vishal/*`, `Inventory*`, `feat/mysql-jdbc` | [M1 Guide](docs/M1_Vishal_Inventory_StoreLayout.md) |
 | **M2: Harnoor** | **Customer & Orders** | `OrderStatus` state machine, Streams GST, `usedCoupons` `Set`, stock rollback, `customers`/`orders` JDBC + CSV | `m2/customer-orders` | [M2 Guide](docs/M2_Harnoor_Customer_Orders.md) |
 | **M3: Kritika** | **Picking Engine** | `Runnable` workers, `PriorityBlockingQueue`, serpentine route `Comparator`, substitution, `pickers`/`pick_tasks` JDBC + `DataInitializer` | `Kritika/TaskStatus` | [M3 Guide](docs/M3_Kritika_Picking_Engine.md) |
-| **M4: Aditya** | **Delivery & Platform** | `AuthService` lockout `Set`, `ArrayDeque` FIFO dispatch, `Duration` 10-min SLA, `users`/`partners`/`deliveries` JDBC + `App.java` | `m4/delivery-platform` | [M4 Guide](docs/M4_Delivery_Platform.md) |
+| **M4: Aditya** | **Delivery & Platform** | `AuthService` lockout `Set`, `ArrayDeque` FIFO dispatch, `Duration` 10-min SLA, `users`/`partners`/`deliveries` JDBC + `App.java` | `m4/delivery-platform` | [M4 Guide](docs/M4_Aditya_Delivery_Platform.md) |
 
 ---
 
@@ -96,12 +96,12 @@ javac -cp "lib/*" -d out ($src + $tst)
 java -cp "out;lib/*" com.optigro.OptiGroTestSuite
 ```
 
-**Verified Test Run Output (`20 PASSED | 0 FAILED`):**
+**Verified Test Run Output (`28 PASSED | 0 FAILED`):**
 * **M1 (`7/7 PASS`):** `Product` & `Bin` `equals/hashCode`, 2D grid lookup, unique active categories `Set`, `TreeMap` expiry detection, expired-item block, and **10-thread concurrent stock reservation** (exactly 3/10 succeed, 7 throw `OutOfStockException`, final stock = `0`).
 * **M2 (`4/4 PASS`):** Streams API GST calculation (`12%` beverages + `0%` vegetables), `WELCOME50` minimum subtotal guard (`< Rs.300`), coupon reuse block via `Set`, and atomic stock + wallet rollback on mid-checkout failure.
 * **M3 (`3/3 PASS`):** `PriorityBlockingQueue` Express (`1`) before Standard (`5`), `PickRoutePlanner` aisle sorting, and `SubstitutionService` $\pm 25\%$ category substitute match.
-* **M4 (`4/4 PASS`):** `AuthService` 3-attempt account lockout (`Set<String>`), `ArrayDeque` FIFO dispatch, `OrderStatus` transition validation, and `Duration` 10-minute SLA check.
-* **JDBC (`2/2 PASS`):** Live MySQL 8.0 `optigro` connection + loading all 5 core tables (`20` products, `6` customers, `15` users, `4` pickers, `4` partners).
+* **M4 (`11/11 PASS`):** `AuthService` valid login, 3-attempt account lockout (`Set<String>`) & case-insensitive lockout rejection, `ArrayDeque` FIFO dispatch, pending order auto-dispatch when partners return online, duplicate delivery rejection, `Duration` 10-minute SLA exact boundary checks (`<= 10m` vs `> 10m`), low-rated partner flagging (`Set<Integer>`), and CSV + SLA report generation.
+* **JDBC (`3/3 PASS`):** Live MySQL 8.0 `optigro` connection, loading all 5 core tables (`20` products, `6` customers, `15` users, `4` pickers, `4` partners), and `DeliveryPartnerRepository.updatePartnerInDb()` + `deliveries` table verification.
 
 ---
 

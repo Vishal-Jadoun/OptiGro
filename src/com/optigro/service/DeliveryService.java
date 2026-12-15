@@ -39,12 +39,48 @@ public class DeliveryService {
         this.orderStatusUpdater = orderStatusUpdater;
     }
 
+    public synchronized void syncCounterFromStorage(String csvPath) {
+        int maxId = deliveryCounter.get();
+        String sql = "SELECT COALESCE(MAX(delivery_id), 0) FROM deliveries";
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            if (rs.next()) {
+                maxId = Math.max(maxId, rs.getInt(1));
+            }
+        } catch (SQLException ignored) {
+        }
+
+        if (csvPath != null) {
+            File file = new File(csvPath);
+            if (file.exists()) {
+                try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        line = line.trim();
+                        if (line.isEmpty() || line.startsWith("#")) continue;
+                        String[] parts = line.split(",");
+                        if (parts.length > 0) {
+                            int id = Integer.parseInt(parts[0].trim());
+                            if (id > maxId) maxId = id;
+                        }
+                    }
+                } catch (IOException | NumberFormatException ignored) {
+                }
+            }
+        }
+        if (maxId > deliveryCounter.get()) {
+            deliveryCounter.set(maxId);
+        }
+    }
+
     public synchronized void registerPartnerOnline(int partnerId) {
         partnerRepo.findById(partnerId).ifPresent(p -> {
             p.setStatus(PartnerStatus.ONLINE);
             if (!availablePartners.contains(partnerId)) {
                 availablePartners.offer(partnerId);
             }
+            partnerRepo.updatePartnerInDb(p);
             System.out.printf("[DeliveryHub] Partner %s is now ONLINE (Queue Position: %d)%n",
                 p.getName(), availablePartners.size());
 
@@ -61,6 +97,7 @@ public class DeliveryService {
         partnerRepo.findById(partnerId).ifPresent(p -> {
             p.setStatus(PartnerStatus.OFFLINE);
             availablePartners.remove(partnerId);
+            partnerRepo.updatePartnerInDb(p);
             System.out.printf("[DeliveryHub] Partner %s is now OFFLINE.%n", p.getName());
         });
     }
@@ -98,18 +135,23 @@ public class DeliveryService {
         if (delivery == null) {
             throw new IllegalArgumentException("Delivery record not found: " + deliveryId);
         }
+        if (delivery.getDeliveredAt() != null) {
+            throw new IllegalStateException("Delivery #" + deliveryId + " has already been delivered.");
+        }
 
         LocalDateTime now = LocalDateTime.now();
         delivery.setDeliveredAt(now);
 
         long slaMinutes = -1;
+        int slaExtraSeconds = 0;
         boolean met = false;
         if (orderLookup != null) {
             Optional<Order> orderOpt = orderLookup.apply(delivery.getOrderId());
             if (orderOpt.isPresent()) {
                 Duration totalDuration = Duration.between(orderOpt.get().getPlacedAt(), now);
                 slaMinutes = totalDuration.toMinutes();
-                met = slaMinutes <= 10;
+                slaExtraSeconds = totalDuration.toSecondsPart();
+                met = !totalDuration.isNegative() && totalDuration.getSeconds() <= 600;
             }
         }
         delivery.setMetSla(met);
@@ -120,7 +162,9 @@ public class DeliveryService {
 
         DeliveryPartner partner = partnerRepo.findById(delivery.getPartnerId()).orElseThrow();
         partner.setStatus(PartnerStatus.ONLINE);
-        availablePartners.offer(partner.getPartnerId());
+        if (!availablePartners.contains(partner.getPartnerId())) {
+            availablePartners.offer(partner.getPartnerId());
+        }
         insertOrUpdateDeliveryInDb(delivery);
         partnerRepo.updatePartnerInDb(partner);
 
@@ -128,7 +172,10 @@ public class DeliveryService {
         System.out.printf("║ DELIVERED: Order #%-6d fulfilled by %-18s ║%n",
             delivery.getOrderId(), partner.getName());
         if (slaMinutes >= 0) {
-            System.out.printf("║ Total Fulfillment Time: %-2d minutes                       ║%n", slaMinutes);
+            String timeDisplay = (slaMinutes == 10 && !met)
+                    ? String.format("10m %02ds", slaExtraSeconds)
+                    : String.format("%-2d minutes", slaMinutes);
+            System.out.printf("║ Total Fulfillment Time: %-10s                       ║%n", timeDisplay);
             System.out.printf("║ 10-Minute SLA Verdict: [%-28s] ║%n",
                 (met ? "MET ✓ (Within 10 Mins)" : "BREACHED ✗ (> 10 Mins)"));
         }
@@ -148,6 +195,10 @@ public class DeliveryService {
 
     public synchronized void appendDeliveryToCsv(Delivery d, String filePath) throws IOException {
         File file = new File(filePath);
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs();
+        }
         boolean writeHeader = !file.exists() || file.length() == 0;
 
         try (BufferedWriter writer = new BufferedWriter(new FileWriter(file, true))) {
@@ -161,6 +212,7 @@ public class DeliveryService {
     }
 
     public void rateDelivery(int deliveryId, int stars) {
+        if (stars < 1 || stars > 5) return;
         Delivery d = deliveries.get(deliveryId);
         if (d != null) {
             d.setRating(stars);
@@ -175,7 +227,7 @@ public class DeliveryService {
         }
     }
 
-    private void insertOrUpdateDeliveryInDb(Delivery d) {
+    public void insertOrUpdateDeliveryInDb(Delivery d) {
         String sql = "INSERT INTO deliveries (delivery_id, order_id, partner_id, dispatched_at, delivered_at, met_sla, rating) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?) "
                 + "ON DUPLICATE KEY UPDATE delivered_at = VALUES(delivered_at), "
@@ -216,18 +268,25 @@ public class DeliveryService {
         sb.append("-".repeat(70)).append("\n");
 
         int total = 0;
+        int completedCount = 0;
         int metCount = 0;
 
         for (Delivery d : deliveries.values()) {
             total++;
-            if (d.isMetSla()) metCount++;
+            if (d.getDeliveredAt() != null) {
+                completedCount++;
+                if (d.isMetSla()) metCount++;
+            }
 
             String timeStr = "In Transit";
             if (d.getDeliveredAt() != null && orderLookup != null) {
                 Optional<Order> orderOpt = orderLookup.apply(d.getOrderId());
                 if (orderOpt.isPresent()) {
-                    long mins = Duration.between(orderOpt.get().getPlacedAt(), d.getDeliveredAt()).toMinutes();
-                    timeStr = mins + " mins";
+                    Duration dur = Duration.between(orderOpt.get().getPlacedAt(), d.getDeliveredAt());
+                    long mins = dur.toMinutes();
+                    timeStr = (mins == 10 && !d.isMetSla())
+                            ? String.format("10m %02ds", dur.toSecondsPart())
+                            : mins + " mins";
                 }
             }
 
@@ -240,10 +299,13 @@ public class DeliveryService {
                 d.getRating() > 0 ? d.getRating() + "★" : "-"));
         }
 
-        sb.append(String.format("%nTotal Completed Deliveries: %d%n", total));
-        if (total > 0) {
+        sb.append(String.format("%nTotal Completed Deliveries: %d%n", completedCount));
+        if (total > completedCount) {
+            sb.append(String.format("In Transit Deliveries: %d%n", total - completedCount));
+        }
+        if (completedCount > 0) {
             sb.append(String.format("10-Minute SLA Adherence: %d/%d (%.1f%%)%n",
-                metCount, total, (metCount * 100.0 / total)));
+                metCount, completedCount, (metCount * 100.0 / completedCount)));
         }
 
         if (!flaggedLowRatedPartners.isEmpty()) {

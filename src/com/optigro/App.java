@@ -57,10 +57,12 @@ public class App {
         // ==========================================
         DataInitializer.initialize(
                 userRepo, productRepo, layout, customerRepo, pickerRepo, partnerRepo, orders);
+        delivery.syncCounterFromStorage("data/deliveries.csv");
 
         // Register seeded ONLINE delivery partners into the FIFO dispatch queue
         partnerRepo.findAll().stream()
                 .filter(p -> p.getStatus() == com.optigro.constants.PartnerStatus.ONLINE)
+                .sorted(java.util.Comparator.comparingInt(com.optigro.models.DeliveryPartner::getPartnerId))
                 .forEach(p -> delivery.registerPartnerOnline(p.getPartnerId()));
 
         // ==========================================
