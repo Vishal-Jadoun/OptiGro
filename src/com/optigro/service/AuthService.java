@@ -23,7 +23,7 @@ public class AuthService {
 
         String cleanUsername = username.trim();
 
-        if (lockedUsernames.contains(cleanUsername)) {
+        if (lockedUsernames.stream().anyMatch(u -> u.equalsIgnoreCase(cleanUsername))) {
             throw new InvalidAuthException("Security Alert: Account '" + cleanUsername +
                 "' is permanently locked after 3 failed attempts. Contact administrator.");
         }
@@ -31,10 +31,16 @@ public class AuthService {
         User user = userRepo.findByUsername(cleanUsername)
             .orElseThrow(() -> new InvalidAuthException("User profile not found: " + cleanUsername));
 
+        if (user.isLocked()) {
+            lockedUsernames.add(user.getUsername());
+            throw new InvalidAuthException("Security Alert: Account '" + user.getUsername() +
+                "' is permanently locked after 3 failed attempts. Contact administrator.");
+        }
+
         if (!user.getPassword().equals(password)) {
             user.incrementFailedAttempts();
             if (user.isLocked()) {
-                lockedUsernames.add(cleanUsername);
+                lockedUsernames.add(user.getUsername());
                 throw new InvalidAuthException("Account locked! You exceeded 3 failed password attempts.");
             }
             int remaining = 3 - user.getFailedAttempts();
