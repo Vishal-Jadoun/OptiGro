@@ -210,6 +210,13 @@ public class OptiGroTestSuite {
         Optional<Product> suggestion = sub.suggestSubstitute(repo.findById(9920).orElseThrow(), 2);
         assertTrue("M3.3 SubstitutionService suggests same-category in-stock item within +/-25%",
                 suggestion.isPresent() && suggestion.get().getId() == 9921);
+
+        PickTask dedupTask = new PickTask(3, 5003, 1);
+        boolean firstPick = dedupTask.markItemPicked(9921);
+        boolean duplicatePick = dedupTask.markItemPicked(9921);
+        assertTrue("M3.4 PickTask.markItemPicked deduplicates product IDs via Set<Integer>",
+                firstPick && !duplicatePick && dedupTask.isItemPicked(9921)
+                        && dedupTask.getPickedProductIds().size() == 1);
     }
 
     private static void testM4AuthLockoutAndDeliverySla() throws Exception {
