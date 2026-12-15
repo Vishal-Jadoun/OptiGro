@@ -1,8 +1,10 @@
 package com.optigro.repository;
 
+import com.optigro.config.DatabaseConnection;
 import com.optigro.models.Picker;
 
 import java.io.*;
+import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -71,6 +73,40 @@ public class PickerRepository implements BaseRepository<Picker> {
                     counter.set(id);
                 }
             }
+        }
+    }
+
+    // ==========================================
+    // JDBC Persistence (MySQL 8.0)
+    // ==========================================
+    public void loadFromDb() throws SQLException {
+        String sql = "SELECT picker_id, user_id, name, available, tasks_completed FROM pickers";
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                int id = rs.getInt("picker_id");
+                Picker picker = new Picker(id, rs.getInt("user_id"), rs.getString("name"));
+                picker.setAvailable(rs.getBoolean("available"));
+                int tasks = rs.getInt("tasks_completed");
+                for (int i = 0; i < tasks; i++) picker.incrementTasksCompleted();
+                save(picker);
+                if (id >= counter.get()) {
+                    counter.set(id);
+                }
+            }
+        }
+    }
+
+    public void updatePickerInDb(Picker picker) {
+        String sql = "UPDATE pickers SET available = ?, tasks_completed = ? WHERE picker_id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setBoolean(1, picker.isAvailable());
+            ps.setInt(2, picker.getTasksCompleted());
+            ps.setInt(3, picker.getPickerId());
+            ps.executeUpdate();
+        } catch (SQLException ignored) {
         }
     }
 }

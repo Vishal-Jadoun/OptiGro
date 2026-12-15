@@ -1,9 +1,11 @@
 package com.optigro.repository;
 
+import com.optigro.config.DatabaseConnection;
 import com.optigro.constants.TaskStatus;
 import com.optigro.models.PickTask;
 
 import java.io.*;
+import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -58,6 +60,27 @@ public class PickTaskRepository implements BaseRepository<PickTask> {
                 task.getTaskId(), task.getOrderId(), task.getPickerId(),
                 task.getStatus().name(), task.getPriority(),
                 task.getSubstitutions().size(), task.getCreatedAt()));
+        }
+    }
+
+    // ==========================================
+    // JDBC Persistence (MySQL 8.0)
+    // ==========================================
+    public void insertOrUpdateTaskInDb(PickTask task) {
+        String sql = "INSERT INTO pick_tasks (task_id, order_id, picker_id, priority, status, picked_count) "
+                + "VALUES (?, ?, ?, ?, ?, ?) "
+                + "ON DUPLICATE KEY UPDATE picker_id = VALUES(picker_id), "
+                + "status = VALUES(status), picked_count = VALUES(picked_count)";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, task.getTaskId());
+            ps.setInt(2, task.getOrderId());
+            ps.setInt(3, task.getPickerId());
+            ps.setInt(4, task.getPriority());
+            ps.setString(5, task.getStatus().name());
+            ps.setInt(6, task.getPickedProductIds().size());
+            ps.executeUpdate();
+        } catch (SQLException ignored) {
         }
     }
 }

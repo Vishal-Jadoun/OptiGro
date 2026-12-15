@@ -47,6 +47,7 @@ public class OrderService {
         Order order = orderRepo.findById(orderId)
             .orElseThrow(() -> new IllegalArgumentException("Order not found: " + orderId));
         order.setStatus(newStatus);
+        orderRepo.updateStatusInDb(orderId, newStatus);
     }
 
     public Order placeOrder(int customerId, Map<Integer, Integer> cartItems,
@@ -102,6 +103,7 @@ public class OrderService {
 
         if (mode == PaymentMode.WALLET) {
             customer.deductWallet(total);
+            customerRepo.updateWalletInDb(customerId, customer.getWalletBalance());
         }
         if (couponCode != null && !couponCode.trim().isEmpty()) {
             customer.addUsedCoupon(couponCode); 
@@ -111,6 +113,7 @@ public class OrderService {
         int newOrderId = orderRepo.nextId();
         Order order = new Order(newOrderId, customerId, items, mode, subtotal, gst, deliveryFee, discount, total);
         orderRepo.save(order);
+        orderRepo.insertOrderToDb(order);
 
         
         try {

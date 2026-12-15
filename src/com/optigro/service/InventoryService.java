@@ -56,10 +56,14 @@ public class InventoryService {
                     p.getName(), qty, p.getStock()));
         }
         p.setStock(p.getStock() - qty);
+        productRepo.updateStockInDb(p.getId(), p.getStock());
     }
 
     public synchronized void releaseStock(int productId, int qty) {
-        productRepo.findById(productId).ifPresent(p -> p.setStock(p.getStock() + qty));
+        productRepo.findById(productId).ifPresent(p -> {
+            p.setStock(p.getStock() + qty);
+            productRepo.updateStockInDb(p.getId(), p.getStock());
+        });
     }
     public List<Product> getLowStock() {
         return productRepo.findAll().stream()

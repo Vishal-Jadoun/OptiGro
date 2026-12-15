@@ -1,9 +1,11 @@
 package com.optigro.repository;
 
+import com.optigro.config.DatabaseConnection;
 import com.optigro.constants.PartnerStatus;
 import com.optigro.models.DeliveryPartner;
 
 import java.io.*;
+import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -52,9 +54,6 @@ public class DeliveryPartnerRepository implements BaseRepository<DeliveryPartner
             .collect(Collectors.toList());
     }
 
-    // ==========================================
-    // File Persistence: Read data/partners.csv
-    // ==========================================
     public void loadFromCsv(String filePath) throws IOException {
         File file = new File(filePath);
         if (!file.exists()) return;
@@ -80,6 +79,39 @@ public class DeliveryPartnerRepository implements BaseRepository<DeliveryPartner
                     counter.set(id);
                 }
             }
+        }
+    }
+
+    // ==========================================
+    // JDBC Persistence (MySQL 8.0)
+    // ==========================================
+    public void loadFromDb() throws SQLException {
+        String sql = "SELECT partner_id, user_id, name, status, total_rating, deliveries_done FROM partners";
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                int id = rs.getInt("partner_id");
+                save(new DeliveryPartner(id, rs.getInt("user_id"), rs.getString("name"),
+                        PartnerStatus.valueOf(rs.getString("status")),
+                        rs.getDouble("total_rating"), rs.getInt("deliveries_done")));
+                if (id >= counter.get()) {
+                    counter.set(id);
+                }
+            }
+        }
+    }
+
+    public void updatePartnerInDb(DeliveryPartner p) {
+        String sql = "UPDATE partners SET status = ?, total_rating = ?, deliveries_done = ? WHERE partner_id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, p.getStatus().name());
+            ps.setDouble(2, p.getTotalRating());
+            ps.setInt(3, p.getDeliveriesDone());
+            ps.setInt(4, p.getPartnerId());
+            ps.executeUpdate();
+        } catch (SQLException ignored) {
         }
     }
 }

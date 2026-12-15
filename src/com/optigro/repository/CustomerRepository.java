@@ -1,8 +1,10 @@
 package com.optigro.repository;
 
+import com.optigro.config.DatabaseConnection;
 import com.optigro.models.Customer;
 
 import java.io.*;
+import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -70,6 +72,36 @@ public class CustomerRepository implements BaseRepository<Customer> {
                     counter.set(id);
                 }
             }
+        }
+    }
+
+    // ==========================================
+    // JDBC Persistence (MySQL 8.0)
+    // ==========================================
+    public void loadFromDb() throws SQLException {
+        String sql = "SELECT customer_id, user_id, name, phone, address, wallet_balance FROM customers";
+        try (Connection conn = DatabaseConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                int id = rs.getInt("customer_id");
+                save(new Customer(id, rs.getInt("user_id"), rs.getString("name"),
+                        rs.getString("phone"), rs.getString("address"), rs.getDouble("wallet_balance")));
+                if (id >= counter.get()) {
+                    counter.set(id);
+                }
+            }
+        }
+    }
+
+    public void updateWalletInDb(int customerId, double newBalance) {
+        String sql = "UPDATE customers SET wallet_balance = ? WHERE customer_id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDouble(1, newBalance);
+            ps.setInt(2, customerId);
+            ps.executeUpdate();
+        } catch (SQLException ignored) {
         }
     }
 }
