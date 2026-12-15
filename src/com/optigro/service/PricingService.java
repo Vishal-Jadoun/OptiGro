@@ -29,6 +29,9 @@ public class PricingService {
 
    
     public double calculateSubtotal(List<OrderItem> items) {
+        if (items == null || items.isEmpty()) {
+            return 0.0;
+        }
         return items.stream()
             .mapToDouble(OrderItem::getLineTotal)
             .sum();
@@ -36,6 +39,9 @@ public class PricingService {
 
     
     public double calculateGST(List<OrderItem> items, InventoryService inventory) {
+        if (items == null || items.isEmpty()) {
+            return 0.0;
+        }
         return items.stream()
             .mapToDouble(item -> {
                 Product p = inventory.getProduct(item.getProductId())
@@ -48,7 +54,7 @@ public class PricingService {
 
     
     public double calculateDeliveryFee(double subtotal, String couponCode) {
-        if ("FREEDEL".equalsIgnoreCase(couponCode)) {
+        if (couponCode != null && "FREEDEL".equalsIgnoreCase(couponCode.trim())) {
             return 0.0;
         }
         return (subtotal >= 500.0) ? 0.0 : 30.0;

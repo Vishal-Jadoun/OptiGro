@@ -57,6 +57,9 @@ public class OrderService {
         if (cartItems == null || cartItems.isEmpty()) {
             throw new IllegalArgumentException("Cannot place order with an empty cart");
         }
+        if (mode == null) {
+            throw new IllegalArgumentException("Payment mode is required");
+        }
 
         Customer customer = customerRepo.findById(customerId)
             .orElseThrow(() -> new IllegalArgumentException("Customer not found: " + customerId));
@@ -102,7 +105,7 @@ public class OrderService {
             customer.deductWallet(total);
             customerRepo.updateWalletInDb(customerId, customer.getWalletBalance());
         }
-        if (couponCode != null && !couponCode.trim().isEmpty() && discount > 0) {
+        if (couponCode != null && !couponCode.trim().isEmpty()) {
             customer.addUsedCoupon(couponCode); 
         }
 
